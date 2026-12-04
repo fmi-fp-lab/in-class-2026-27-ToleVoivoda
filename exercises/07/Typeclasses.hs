@@ -19,6 +19,8 @@
 module Typeclasses where
 
 import Prelude hiding (Monoid (..), Semigroup (..), all, any, find, fold, foldMap, lookup, mconcat, mtimes, reverse)
+import Data.Maybe (isJust)
+import Control.Monad (foldM)
 
 -- TODO:
 -- motivation: lookup, sort, insert
@@ -138,7 +140,7 @@ instance Monoid ZMultOne where
 -- False
 
 leq :: (Ord a) => a -> a -> Bool
-leq = undefined
+leq a b = if compare a b == LT || compare a b == EQ then True else False
 
 -- TASK:
 -- Implement compare using (<=)
@@ -153,7 +155,10 @@ leq = undefined
 -- LT
 
 compare' :: (Ord a) => a -> a -> Ordering
-compare' = undefined
+compare' a b 
+  | a==b = EQ 
+  | leq a b = LT 
+  | otherwise = GT
 
 -- TASK:
 -- Given a function to convert a values, compare them using the ordering in b.
@@ -166,7 +171,7 @@ compare' = undefined
 -- LT
 
 comparing :: (Ord b) => (a -> b) -> a -> a -> Ordering
-comparing = undefined
+comparing f x y = f x `compare'` f y
 
 data Nat = Zero | Succ Nat
   deriving (Show)
@@ -174,9 +179,17 @@ data Nat = Zero | Succ Nat
 -- TASK:
 -- Implement a Monoid instance for Nat based on addition
 
--- instance Semigroup Nat where
+-- >>> Succ $ Succ $ Succ Zero <> (Succ $ Succ Zero)
+-- Succ (Succ (Succ (Succ (Succ Zero))))
 
--- instance Monoid Nat where
+instance Semigroup Nat where
+  (<>) :: Nat -> Nat -> Nat
+  (<>) a Zero = a
+  (<>) a (Succ b) = Succ a <> b
+
+instance Monoid Nat where
+  mempty :: Nat
+  mempty = Zero
 
 -- TASK:
 -- Implement a Monoid instance for [a]
@@ -184,73 +197,127 @@ data Nat = Zero | Succ Nat
 -- This is similar to what is usually called a "free" structure in mathematics.
 -- And indeed, lists are "the free Monoid"
 
--- instance Semigroup [a] where
+instance Semigroup [a] where
+  (<>) :: [a] -> [a] -> [a]
+  a <> b = a ++ b
 
--- instance Monoid [a] where
+instance Monoid [a] where
+  mempty :: [a]
+  mempty = []
 
 -- TASK:
 -- Implement a monoid instance for the Any type, with the following semantics:
 -- When combining things via (<>) we want to see if any of the arguments are True.
 
 newtype Any = MkAny {getAny :: Bool}
+  deriving Show
 
--- instance Semigroup Any where
+-- >>> getAny $ MkAny False <> MkAny False
+-- False
+-- >>> getAny $ MkAny False <> MkAny True
+-- True
 
--- instance Monoid Any where
+instance Semigroup Any where
+  (<>) :: Any -> Any -> Any
+  a <> b = MkAny $ getAny a || getAny b
+
+instance Monoid Any where
+  mempty :: Any
+  mempty = MkAny False 
+
+-- >>> getAny $ (mempty :: Any)
+-- False
+
+
 
 -- TASK:
 -- Implement a monoid instance for the All type, with the following semantics:
 -- When combining things via (<>) we want to see if all of the arguments are True.
 
 newtype All = MkAll {getAll :: Bool}
+  deriving Show
 
--- instance Semigroup All where
+-- >>> getAll $ MkAll False <> MkAll False
+-- False
+-- >>> getAll $ MkAll False <> MkAll True
+-- False
+-- >>> getAll $ MkAll True <> MkAll True
+-- True
+-- >>> getAll $ MkAll True <> MkAll False <> MkAll True
+-- False
 
--- instance Monoid All where
+instance Semigroup All where
+  (<>) :: All -> All -> All
+  a <> b  = MkAll $ getAll a && getAll b
+
+instance Monoid All where
+  mempty :: All
+  mempty = MkAll True
+
 
 -- TASK:
 -- We can lift monoids over tuples by doing the monoidal operation component-wise. Implement the instance
 
--- instance (Semigroup a, Semigroup b) => Semigroup (a, b) where
+-- >>> (MkAny False, MkAll True) <> (MkAny True, MkAll False)
+-- (MkAny {getAny = True},MkAll {getAll = False})
+-- >>> (MkAny False, MkAll True) <> (MkAny False, MkAll True)
+-- (MkAny {getAny = False},MkAll {getAll = True})
 
--- instance (Monoid a, Monoid b) => Monoid (a, b) where
+instance (Semigroup a, Semigroup b) => Semigroup (a, b) where
+  (<>) :: (a, b) -> (a, b) -> (a, b)
+  (a,b) <> (c,d) = (a <> c, b <> d)
+
+instance (Monoid a, Monoid b) => Monoid (a, b) where
+  mempty :: (a,b)
+  mempty = (mempty :: a, mempty :: b)
+
+-- >>> mempty :: (Nat, All)
+-- (Zero,MkAll {getAll = True})
+
+
 
 -- TASK:
 -- "Monoid multiplication"
 -- mtimes 5 x is intuitively supposed to be the same as 5 * x,
 -- in other words, x <> x <> x <> x <> x
 
--- >>> mtimes (Succ $ Succ Zero) $ [1,2,3]
--- [1,2,3,1,2,3]
--- >>> mtimes (Succ $ Succ Zero) $ Succ $ Succ $ Succ Zero
--- Succ (Succ (Succ (Succ (Succ (Succ Zero)))))
+-- >>> mtimes (Succ $ Succ $ Succ Zero) $ [1,2,4]
+-- [1,2,4,1,2,4,1,2,4]
+-- >>> mtimes (Zero) $ [1,2,4]
+-- []
+-- >>> mtimes (Succ $ Succ Zero) $ Succ $ Succ $ Succ $ Succ Zero
+-- Succ (Succ (Succ (Succ (Succ (Succ (Succ (Succ Zero)))))))
 
 mtimes :: (Monoid a) => Nat -> a -> a
-mtimes = undefined
+mtimes Zero _ = mempty
+mtimes (Succ nat) val = val <> mtimes nat val
 
 -- TASK:
 -- Combine a list of elements, assuming that the type in the list is a Monoid.
 -- Try implementing this using foldr.
 
--- >>> fold [Zero, Succ Zero, Succ (Succ Zero)]
--- Succ (Succ (Succ Zero))
--- >>> fold $ [[1,2,3],[4,5,6],[7,8,9]]
--- [1,2,3,4,5,6,7,8,9]
+-- >>> fold [Zero, Succ Zero, Succ $ Succ (Succ Zero)]
+-- Succ (Succ (Succ (Succ Zero)))
+-- >>> fold $ [[1,2,3],[],[5,6],[4,7,8,9]]
+-- [1,2,3,5,6,4,7,8,9]
 
 fold :: (Monoid a) => [a] -> a
-fold = undefined
+fold = foldr (<>) mempty
 
 -- TASK:
 -- "Fold" a Maybe using a monoid and a mapping function.
 -- This is useful when you want to default a Nothing to some monoid.
 
--- >>> foldMapMaybe (:[]) $ Just 'a'
--- "a"
+-- >>> foldMapMaybe (:['s']) $ Just 'c'
+-- "cs"
 -- >>> foldMapMaybe (:[]) Nothing
 -- []
 
 foldMapMaybe :: (Monoid b) => (a -> b) -> Maybe a -> b
-foldMapMaybe = undefined
+foldMapMaybe _ Nothing = mempty
+foldMapMaybe f (Just x) = f x
+
+
 
 -- TASK:
 -- Fold a list using a mapping function.
@@ -258,24 +325,58 @@ foldMapMaybe = undefined
 
 -- ** Extremely** useful function.
 
+-- >>> foldMap (\x -> [x..(x+2)]) [1,4,7]
+-- [1,2,3,4,5,6,7,8,9]
+-- >>> foldMap (<> mempty) [MkAny False, MkAny False, MkAny False]
+-- MkAny {getAny = False}
+-- >>> foldMap (<> mempty) [MkAny False, MkAny True, MkAny False]
+-- MkAny {getAny = True}
+
 foldMap :: (Monoid b) => (a -> b) -> [a] -> b
-foldMap = undefined
+foldMap f xs = fold $ map f xs
+
+
 
 -- TASK:
 -- Implement all using the All monoid and foldMap.
 
+-- >>> all even [1,2,4]
+-- False
+-- >>> all even [0,2,4]
+-- True
+
 all :: (a -> Bool) -> [a] -> Bool
-all = undefined
+all f xs = getAll $ foldMap (\x -> MkAll $ f x) xs
 
 -- TASK:
 -- Implement any using the Any monoid and foldMap.
 
+-- >>> any even [1,2,3]
+-- True
+-- >>> any even [1,9,7]
+-- False
+
 any :: (a -> Bool) -> [a] -> Bool
-any = undefined
+any f xs = getAny $ foldMap (\x -> MkAny $ f x) xs
+
+
 
 -- TASK:
 -- Maybe lifts any Semigroup into a Monoid by adding an extra element (Nothing) to be the mempty.
 -- Implement the instance that witnesses this.
+
+instance (Semigroup a) => Semigroup (Maybe a) where
+  (<>) :: Maybe a -> Maybe a -> Maybe a
+  Nothing <> _ = Nothing
+  _ <> Nothing = Nothing
+  (Just a) <> (Just b) = Just $ a <> b
+  
+instance (Monoid a) => Monoid (Maybe a) where
+  mempty :: Maybe a
+  mempty = Nothing
+
+
+
 
 -- TASK:
 -- Maybe can also be made into a monoid by always "taking the first Just", i.e. when combining elements,
@@ -283,40 +384,82 @@ any = undefined
 -- Implement this instance.
 
 newtype First a = MkFirst {getFirst :: Maybe a}
+  deriving Show
 
--- instance Semigroup (First a) where
+-- >>> getFirst $ (MkFirst Nothing) <> (MkFirst $ Just 5) 
+-- Just 5
+-- >>> getFirst $ (MkFirst Nothing) <> (MkFirst $ Nothing) 
+-- Nothing
+-- >>> getFirst $ mempty <> (MkFirst $ Just 7) <> (MkFirst $ Just 5) 
+-- Just 7
 
--- instance Monoid (First a) where
+instance Semigroup (First a) where
+  (<>) :: First a -> First a -> First a
+  (MkFirst a) <> (MkFirst b) = if isJust a then MkFirst a else MkFirst b
+
+instance Monoid (First a) where
+  mempty :: First a
+  mempty = MkFirst Nothing
+
+
 
 -- TASK:
 -- Utility function converting a predicate to a Maybe returning function.
 
 guarded :: (a -> Bool) -> a -> Maybe a
-guarded = undefined
+guarded f x = if f x then Just x else Nothing
 
 -- TASK:
 -- Now implement the find function by using First and foldMap.
 
+-- >>> find (>5) [1..20]
+-- Just 6
+-- >>> find (<5) [6..20]
+-- Nothing
+
 find :: (a -> Bool) -> [a] -> Maybe a
-find = undefined
+find f xs = getFirst $ foldMap (\x -> MkFirst $ (guarded f) x) xs
+
+
+
 
 -- TASK:
 -- If we have a Monoid for an a, we can make another monoid by simply flipping the operation, i.e.
 -- For example, we want something like this:
--- >>> getDual $ MkDual [1,2,3] <> MkDual [4,5,6]
--- [4,5,6,1,2,3]
+-- >>> getDual $ MkDual [1,2,3] <> MkDual [4,5,6,7]
+-- [4,5,6,7,1,2,3]
 -- >>> getFirst $ getDual $ MkDual (MkFirst (Just 5)) <> MkDual (MkFirst (Just 8))
 -- Just 8
+-- >>> getFirst $ getDual $ MkDual (MkFirst (Just 5)) <> MkDual (MkFirst Nothing)
+-- Just 5
 
 newtype Dual a = MkDual {getDual :: a}
+  deriving Show
 
--- Implement Semigroup and Monoid for Dual
+instance (Semigroup a) => Semigroup (Dual a) where
+  (<>) :: Dual a -> Dual a -> Dual a
+  (MkDual x) <> (MkDual y) = MkDual $ y <> x
+
+instance (Monoid a) => Monoid (Dual a) where
+  mempty :: Dual a
+  mempty = MkDual $ (mempty :: a)
+
+
+
+
 
 -- TASK:
 -- Now use Dual and foldMap to implement reverse.
 
+
+-- >>> reverse [1,2,4,3]
+-- [3,4,2,1]
+
 reverse :: [a] -> [a]
-reverse = undefined
+reverse xs = getDual $ foldMap (\x -> MkDual [x]) xs
+
+
+
 
 -- TASK:
 -- Given a list of key-value pairs, update the value for a given key, or if it doesn't exist
@@ -326,16 +469,17 @@ reverse = undefined
 -- Is there a reason to use any other constraint?
 -- we can put function definitions on one line if we separate the clauses with a ;
 
--- >>> let f Nothing = 5; f (Just x) = x * 5
+-- >>> let f Nothing = 7; f (Just x) = x * 6
 -- >>> upsert f "pesho" []
--- [("pesho",5)]
+-- [("pesho",7)]
 -- >>> upsert f "pesho" [("gosho", 42)]
--- [("gosho",42),("pesho",5)]
+-- [("gosho",42),("pesho",7)]
 -- >>> upsert f "pesho" [("gosho", 42), ("pesho", 84)]
--- [("gosho",42),("pesho",420)]
+-- [("gosho",42),("pesho",504)]
 
-upsert :: (_) => (Maybe b -> b) -> a -> [(a, b)] -> [(a, b)]
-upsert = undefined
+upsert :: (Eq a) => (Maybe b -> b) -> a -> [(a, b)] -> [(a, b)]
+upsert f key [] = [(key, f Nothing)]
+upsert f key ((x,y):lst) = if x == key then (x, f $ Just y):lst else (x,y) : upsert f key lst
 
 -- TASK:
 -- For a given list, return a key-value list with the keys being the original elements,
@@ -347,8 +491,12 @@ upsert = undefined
 -- >>> histo "How much wood could a wood chuck chuck if a wood chuck could chuck wood?"
 -- [('?',1),('d',6),('o',11),('w',5),(' ',14),('k',4),('c',11),('u',7),('h',5),('l',2),('a',2),('f',1),('i',1),('m',1),('H',1)]
 
-histo :: (_) => [a] -> [(a, Integer)]
-histo = undefined
+histoF :: Maybe Integer -> Integer
+histoF Nothing = 1
+histoF (Just x) = x + 1
+
+histo :: (Eq a) => [a] -> [(a, Integer)]
+histo = foldr (upsert histoF) []
 
 -- TASK:
 -- Insert a value into an ordered list. Write the constraint yourself.
@@ -358,31 +506,47 @@ histo = undefined
 -- >>> insert 5 [2, 4 .. 42]
 -- [2,4,5,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42]
 
-insert :: (_) => a -> [a] -> [a]
-insert = undefined
+insert :: (Ord a) => a -> [a] -> [a]
+insert x [] = [x]
+insert x (y:ys) = if x<=y then x:y:ys else y : insert x ys
 
 -- TASK:
 -- Implement insertion sort.
 
--- >>> sort [4,12,3,1,1,2,34]
--- [1,1,2,3,4,12,34]
+-- >>> sort [4,12,3,1,33,1,2,34]
+-- [1,1,2,3,4,12,33,34]
 
-sort :: (_) => [a] -> [a]
-sort = undefined
+sort :: (Ord a) => [a] -> [a]
+sort = foldr insert []
+
+
+
 
 -- TASK:
 -- Now use First, foldMap, the monoid for tuples and Dual to implement a function which works like find
 -- but instead returns the first and the last element matching a predicate **in one traversal** of the input list.
 
--- >>> findFirstAndLast even [1..10]
--- Just (2,10)
--- >>> findFirstAndLast (<5) [1..10]
--- Just (1,4)
--- >>> findFirstAndLast (>5) [1..10]
--- Just (6,10)
+-- >>> findFirstAndLast odd [1..10]
+-- Just (1,9)
+-- >>> findFirstAndLast (<5) [5..10]
+-- Nothing
+-- >>> findFirstAndLast (>6) [1..10]
+-- Just (7,10)
+
+-- >>>  uncurry (liftA2 (,)) $ (\(x,y) -> (getFirst x, getFirst $ getDual y)) $ (MkFirst $ Just 5, MkDual $ MkFirst $ Nothing) <> (MkFirst $ Just 6, MkDual $ MkFirst $ Just 7)
+-- Just (5,7)
 
 findFirstAndLast :: (a -> Bool) -> [a] -> Maybe (a, a)
-findFirstAndLast = undefined
+findFirstAndLast f xs = uncurry (liftA2 (,)) $ (\(x,y) -> (getFirst x, getFirst $ getDual y)) $ foldMap (\x -> (MkFirst $ (guarded f) x, MkDual $ MkFirst $ (guarded f) x)) xs
+
+-- Rough explanation: 
+-- 1. transform [a] into [(First a, Dual First a)]
+-- 2. fold it to find result
+-- 3. unwrap it to get (Maybe x, Maybe y)
+-- 4. do dark magic with uncurry to turn it into Maybe (x,y) - suprisingly this is where I decided to use the chat btw
+-- 5. this was way too <CENSORED> hard
+
+
 
 -- TASK:
 -- Functions with the same domain and codomain form a monoid.
@@ -390,25 +554,38 @@ findFirstAndLast = undefined
 
 newtype Endo a = MkEndo {getEndo :: a -> a}
 
--- >>> getEndo (foldMap MkEndo [succ, succ, (*2), succ]) 5
--- 14
--- >>> getEndo (foldMap MkEndo [(3:), (++[1,2,3])]) [4,2]
--- [3,4,2,1,2,3]
+-- >>> getEndo (foldMap MkEndo [succ, succ, (*3), succ]) 5
+-- 20
+-- >>> getEndo (foldMap MkEndo [(3:), (++[1,2,3]), (map (*2))]) [4,2]
+-- [3,8,4,1,2,3]
 
--- instance Semigroup (Endo a) where
+instance Semigroup (Endo a) where
+  (<>) :: Endo a -> Endo a -> Endo a
+  (MkEndo f) <> (MkEndo g) = MkEndo $ f . g
 
--- instance Monoid (Endo a) where
+instance Monoid (Endo a) where
+  mempty :: Endo a
+  mempty = MkEndo id
+
+
+
+
 
 -- TASK:
 -- Implement foldr via foldMap, by using the Endo Monoid.
 
--- >>> foldrViaFoldMap (++) [] [[1,2,3],[4,5,6],[7,8,9]]
--- [1,2,3,4,5,6,7,8,9]
--- >>> foldrViaFoldMap (+) 0 [1..10]
--- 55
+-- >>> foldrViaFoldMap (++) [] [[1,2,3],[4,6],[7,8,9]]
+-- [1,2,3,4,6,7,8,9]
+-- >>> foldrViaFoldMap (+) 0 [1..20]
+-- 210
 
 foldrViaFoldMap :: (a -> b -> b) -> b -> [a] -> b
-foldrViaFoldMap = undefined
+foldrViaFoldMap f base xs = getEndo (foldMap MkEndo (map f xs)) base
+
+
+
+
+
 
 -- TASK:
 -- The Flux data type is used to count how many times a "change occurred"
@@ -432,9 +609,16 @@ data Flux a = Flux
 flux :: a -> Flux a
 flux x = Flux (Just (x, x)) 0
 
--- instance (Eq a) => Semigroup (Flux a) where
+instance (Eq a) => Semigroup (Flux a) where
+  (<>) :: Flux a -> Flux a -> Flux a
+  (Flux Nothing _) <> (Flux Nothing _) = Flux Nothing 0
+  (Flux (Just (a,b)) x) <> (Flux Nothing _) = (Flux (Just (a,b)) x)
+  (Flux Nothing _) <> (Flux (Just (a,b)) x) = (Flux (Just (a,b)) x)
+  (Flux (Just (a,b)) x) <> (Flux (Just (c,d)) y) = if b/=c  then (Flux (Just (a,d)) $ x+y+1) else (Flux (Just (a,d)) $ x+y)
 
--- instance (Eq a) => Monoid (Flux a) where
+instance (Eq a) => Monoid (Flux a) where
+  mempty :: Flux a
+  mempty = (Flux Nothing 0)
 
 -- >>> flux 1
 -- Flux {sides = Just (1,1), changes = 0}
@@ -458,11 +642,16 @@ flux x = Flux (Just (x, x)) 0
 -- 3
 -- >>> changes $ foldMap flux [1,2,1,2,2,2,2,3,2]
 -- 5
--- >>> changes $ foldMap flux [1,2,1,2,2,2,2,3,2,4]
--- 6
+-- >>> changes $ foldMap flux [1,2,1,2,2,4,2,2,3,2,4]
+-- 8
 
 -- TASK:
 -- Use the same idea of function composition from {foldrViaFoldMap} to use {foldr} to implement {foldl}.
 
 foldlViaFoldr :: (b -> a -> b) -> b -> [a] -> b
-foldlViaFoldr = undefined
+foldlViaFoldr f base xs = getEndo (foldMap MkEndo (map g $ reverse xs)) base
+  where
+    g cur x = f x cur
+
+-- >>> foldlViaFoldr (+) 0 [1..20]
+-- 210

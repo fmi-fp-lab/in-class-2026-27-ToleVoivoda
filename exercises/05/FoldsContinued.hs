@@ -20,6 +20,10 @@
 module FoldsContinued where
 
 import Prelude hiding (foldl, foldr, reverse)
+import Data.Text.Internal.Encoding.Utf32 (validate)
+import Control.Applicative (Alternative(empty))
+import Data.Sequence (ViewR(EmptyR))
+import System.Win32 (aCCESS_SYSTEM_SECURITY)
 
 -- TODO:
 -- remind about the homework deadline and the second homework
@@ -92,13 +96,24 @@ data Digit
 
 -- >>> parseDigit '6'
 -- Just Six
--- >>> parseDigit '9'
--- Just Nine
+-- >>> parseDigit '4'
+-- Just Four
 -- >>> parseDigit 'c'
 -- Nothing
 
 parseDigit :: Char -> Maybe Digit
-parseDigit = undefined
+parseDigit sym
+  | sym == '0' = Just DZero
+  | sym ==  '1' = Just One
+  | sym ==  '2' = Just Two
+  | sym ==  '3' = Just Three
+  | sym ==  '4' = Just Four
+  | sym ==  '5' = Just Five
+  | sym ==  '6' = Just Six
+  | sym ==  '7' = Just Seven
+  | sym ==  '8' = Just Eight
+  | sym ==  '9' = Just Nine
+  |otherwise = Nothing
 
 -- TASK:
 -- See if all the values in a list xs are Just, returning Just xs only if they are.
@@ -109,8 +124,8 @@ parseDigit = undefined
 
 -- >>> validateList []
 -- Just []
--- >>> validateList [Just 42, Just 6, Just 9]
--- Just [42,6,9]
+-- >>> validateList [Just 42, Just 6, Just 10]
+-- Just [42,6,10]
 -- >>> validateList [Nothing, Just 6, Just 9]
 -- Nothing
 -- >>> validateList [Just 42, Nothing, Just 9]
@@ -118,8 +133,12 @@ parseDigit = undefined
 -- >>> validateList [Just 42, Just 6, Nothing]
 -- Nothing
 
-validateList :: [Maybe a] -> Maybe [a]
-validateList = undefined
+unwraped :: Maybe a -> a
+unwraped (Just x) = x
+unwraped Nothing = error "womp womp"
+
+validateList :: Eq a => [Maybe a] -> Maybe [a]
+validateList xs = foldr (Just []) (\x acc -> if acc == Nothing || x == Nothing then Nothing else Just (unwraped x : (unwraped acc))) xs
 
 -- TASK:
 -- You often have a collection (list) of things, for each of which you want to
@@ -136,11 +155,11 @@ validateList = undefined
 -- Nothing
 -- >>> traverseListMaybe (5 `safeDiv`) [0,2]
 -- Nothing
--- >>> traverseListMaybe (8 `safeDiv`) [3,2]
--- Just [2,4]
+-- >>> traverseListMaybe (80 `safeDiv`) [3,2]
+-- Just [26,40]
 
-traverseListMaybe :: (a -> Maybe b) -> [a] -> Maybe [b]
-traverseListMaybe = undefined
+traverseListMaybe :: Eq b => (a -> Maybe b) -> [a] -> Maybe [b]
+traverseListMaybe f xs = validateList $ map f xs
 
 -- TASK:
 -- Convert a list of digits to a number.
@@ -156,31 +175,31 @@ traverseListMaybe = undefined
 -- 120
 -- >>> digitsToNumber [DZero,One,Two,DZero]
 -- 120
+-- >>> digitsToNumber []
+-- 0
 
 digitsToNumber :: [Digit] -> Integer
-digitsToNumber = undefined
-  where
-    -- for some reason, we often call helpers in haskell "go", as in "go do the thing"
-    go = undefined
+digitsToNumber = foldl (\acc x -> acc * 10 + (fromIntegral $ fromEnum x)) 0
 
 -- TASK:
 -- Combine the previous functions to parse a number.
 
 -- >>> parseNumber "0"
 -- Just 0
--- >>> parseNumber "3"
--- Just 3
+-- >>> parseNumber ""
+-- Just 0
 -- >>> parseNumber "69"
 -- Just 69
--- >>> parseNumber "0123"
--- Just 123
+-- >>> parseNumber "01235"
+-- Just 1235
 -- >>> parseNumber "blabla"
 -- Nothing
--- >>> parseNumber "133t"
+-- >>> parseNumber "1t37"
 -- Nothing
 
 parseNumber :: String -> Maybe Integer
-parseNumber = undefined
+parseNumber str = if digitArr == Nothing then Nothing else Just $ digitsToNumber $ unwraped digitArr
+  where digitArr = validateList $ map parseDigit str
 
 -- TASK:
 -- Notice how in parseNumber, in the Nothing case we returned Nothing,
@@ -188,26 +207,27 @@ parseNumber = undefined
 -- This turns out to be very useful, and if you compare it to the {map} for lists, it's almost the same.
 -- Let's write it now, so we don't have to do that pattern match again in the future.
 
--- >>> maybeMap succ $ Just 5
--- Just 6
+-- >>> maybeMap succ $ Just 7
+-- Just 8
 -- >>> maybeMap succ Nothing
 -- Nothing
 
 maybeMap :: (a -> b) -> Maybe a -> Maybe b
-maybeMap = undefined
+maybeMap _ Nothing = Nothing
+maybeMap f (Just x) = Just $ f x
 
 -- TASK:
 -- Reverse a list using foldl.
 -- It might help to implement the "accumulating with a helper" version first, if you haven't already.
 -- What's the complexity of your reverse, compared to {reverseFoldl}?
 
--- >>> reverse [1,2,3]
--- [3,2,1]
+-- >>> reverse [4,8,3]
+-- [3,8,4]
 -- >>> reverse []
 -- []
 
 reverse :: [a] -> [a]
-reverse = undefined
+reverse = foldl (flip (:)) [] 
 
 -- TASK:
 -- A smaller version of one of the tasks from a FP exam.
@@ -298,22 +318,24 @@ leaf x = Node Empty x Empty
 -- 1
 -- >>> depth (Node (leaf 5) 6 Empty)
 -- 2
--- >>> depth (Node (leaf 5) 6 (Node (leaf 7) 8 Empty))
--- 3
+-- >>> depth (Node (leaf 5) 6 (Node Empty 8 Empty))
+-- 2
 
 depth :: Tree a -> Integer
-depth = undefined
+depth Empty = 0
+depth (Node a _ c) = 1 + max (depth a) (depth c)
 
 -- TASK:
 -- Reverse a tree, so that every left subtree becomes a right subtree.
 
 -- >>> reverseTree $ leaf 5
 -- Node Empty 5 Empty
--- >>> reverseTree $ Node (leaf 5) 6 (leaf 7)
--- Node (Node Empty 7 Empty) 6 (Node Empty 5 Empty)
+-- >>> reverseTree $ Node (leaf 4) 6 (Node (leaf 2) 3 Empty)
+-- Node (Node Empty 3 (Node Empty 2 Empty)) 6 (Node Empty 4 Empty)
 
 reverseTree :: Tree a -> Tree a
-reverseTree = undefined
+reverseTree Empty = Empty
+reverseTree (Node a b c) = Node (reverseTree c) b (reverseTree a) 
 
 -- TASK:
 -- Think about what a "fold" for a Tree would be and implement it.
@@ -322,8 +344,9 @@ reverseTree = undefined
 -- the folded left subtree, the root, and the folded right subtree.
 -- Note how this is {foldNat} again, just with one more recursive position.
 
--- foldTree :: ???
--- foldTree = undefined
+foldTree :: (b -> a -> b -> b) -> b -> Tree a -> b
+foldTree _ acc Empty = acc
+foldTree f acc (Node x y z) = f (foldTree f acc x) y (foldTree f acc z)
 
 -- TASK:
 -- Find the depth of a tree using foldTree
@@ -338,7 +361,7 @@ reverseTree = undefined
 -- 3
 
 depth' :: Tree a -> Integer
-depth' = undefined
+depth' = foldTree (\ l _ r -> 1 + max l r) 0
 
 -- TASK:
 -- Reverse a tree using foldTree
@@ -349,18 +372,19 @@ depth' = undefined
 -- Node (Node Empty 7 Empty) 6 (Node Empty 5 Empty)
 
 reverseTree' :: Tree a -> Tree a
-reverseTree' = undefined
+reverseTree' = foldTree (\ l m r -> Node r m l) Empty
 
 -- TASK:
 -- Map over a tree using foldTree
 
--- >>> mapTree succ $ leaf 5
--- Node Empty 6 Empty
--- >>> mapTree (\x -> x * x) $ Node (leaf 5) 6 (leaf 7)
--- Node (Node Empty 25 Empty) 36 (Node Empty 49 Empty)
+-- >>> mapTree succ $ leaf 6
+-- Node Empty 7 Empty
+-- >>> mapTree (\x -> x * x) $ Node (Node (leaf 8) 1 Empty) 6 (leaf 7)
+-- Node (Node (Node Empty 64 Empty) 1 Empty) 36 (Node Empty 49 Empty)
 
 mapTree :: (a -> b) -> Tree a -> Tree b
-mapTree = undefined
+mapTree _ Empty = Empty
+mapTree f (Node x y z) = Node (mapTree f x) (f y) (mapTree f z)
 
 -- TASK:
 -- Insert into a binary search tree, keeping the "ordered" property.
@@ -382,7 +406,8 @@ mapTree = undefined
 -- Node (Node Empty 4 (Node Empty 5 Empty)) 7 (Node Empty 8 Empty)
 
 insert :: Integer -> Tree Integer -> Tree Integer
-insert = undefined
+insert a Empty = Node Empty a Empty
+insert a (Node l x r) = if a<x then Node (insert a l) x r else Node l x (insert a r)
 
 -- TASK:
 -- Use foldr to convert a list into a BST.
@@ -392,45 +417,45 @@ insert = undefined
 -- Node (Node Empty 1 (Node Empty 2 Empty)) 3 Empty
 -- >>> listToTree [1,2,3]
 -- Node (Node (Node Empty 1 Empty) 2 Empty) 3 Empty
--- >>> listToTree [4,1,2,5]
--- Node (Node (Node Empty 1 Empty) 2 (Node Empty 4 Empty)) 5 Empty
+-- >>> listToTree [4,1,2,5,3,8]
+-- Node (Node (Node (Node Empty 1 Empty) 2 Empty) 3 (Node (Node Empty 4 Empty) 5 Empty)) 8 Empty
 
 listToTree :: [Integer] -> Tree Integer
-listToTree = undefined
+listToTree = foldr Empty insert
 
 -- TASK:
 -- Use foldTree to convert a tree into a list. You should be walking the tree in a "left root right" order.
 
 -- >>> treeToList $ leaf 5
 -- [5]
--- >>> treeToList $ (Node (leaf 6) 5 (leaf 3))
--- [6,5,3]
+-- >>> treeToList $ (Node (leaf 4) 5 (leaf 3))
+-- [4,5,3]
 -- >>> treeToList $ (Node (Node (leaf 7) 8 (leaf 69)) 5 (leaf 3))
 -- [7,8,69,5,3]
 
 treeToList :: Tree a -> [a]
-treeToList = undefined
+treeToList = foldTree (\ l m r -> l ++ [m] ++ r) []
 
 -- TASK:
 -- Sort a list using the above two functions.
 -- Do the operations that this sort executes remind you of some other sorting technique?
 
--- >>> sort [4,2,1,3]
--- [1,2,3,4]
+-- >>> sort [4,5,0,8,2,1,3]
+-- [0,1,2,3,4,5,8]
 
 sort :: [Integer] -> [Integer]
-sort = undefined
+sort = treeToList . listToTree
 
 -- TASK:
 -- Use foldTree to check if an element is in a tree, assuming it's a BST.
 
--- >>> searchTree 5 $ listToTree [1,2,3]
--- False
--- >>> searchTree 2 $ listToTree [1,2,3]
+-- >>> searchTree 5 $ listToTree [1,2,3,5,6]
 -- True
+-- >>> searchTree 2 $ listToTree [1,3]
+-- False
 
 searchTree :: Integer -> Tree Integer -> Bool
-searchTree = undefined
+searchTree a = foldTree (\ l m r -> l || a==m || r) False
 
 -- TASK:
 -- Use foldTree to delete all the occurences of an element from a tree.
@@ -445,7 +470,7 @@ searchTree = undefined
 -- Node (Node Empty 1 Empty) 8 (Node Empty 67 Empty)
 
 deleteTree :: Integer -> Tree Integer -> Tree Integer
-deleteTree = undefined
+deleteTree a = foldTree (\ l m r -> if a == m then listToTree $ (treeToList l) ++ (treeToList r) else Node l m r) Empty
 
 -- TASK:
 -- Trees also admit "a foldr"
@@ -453,25 +478,26 @@ deleteTree = undefined
 -- Keep the same argument order as our list {foldr}: base case first.
 
 foldrTree :: b -> (a -> b -> b) -> Tree a -> b
-foldrTree = undefined
+foldrTree acc _ Empty = acc
+foldrTree acc f (Node l m r) = foldrTree (f m (foldrTree acc f r)) f l 
 
 -- TASK:
 -- Sum a tree using foldrTree
 
--- >>> sumTree $ listToTree [1,2,3]
--- 6
+-- >>> sumTree $ listToTree [1,4,3]
+-- 8
 
 sumTree :: Tree Integer -> Integer
-sumTree = undefined
+sumTree = foldrTree 0 (+)
 
 -- TASK:
 -- Convert a tree into a list using foldrTree
 
--- >>> treeToList' $ (Node (leaf 6) 5 (leaf 3))
--- [6,5,3]
+-- >>> treeToList' $ (Node Empty 5 (leaf 3))
+-- [5,3]
 
 treeToList' :: Tree a -> [a]
-treeToList' = undefined
+treeToList' = foldrTree [] (:)
 
 data Nat
   = Zero
